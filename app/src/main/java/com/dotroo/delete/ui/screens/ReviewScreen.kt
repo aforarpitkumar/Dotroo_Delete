@@ -123,14 +123,14 @@ fun ReviewScreen(vm: MainViewModel, settings: Settings, onBack: () -> Unit) {
                 Text("Media management is on, so Android won't ask again.", style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(bottom = 8.dp))
             }
             BigButton(
-                text = if (settings.permanentDelete) "Delete ${items.size} forever · ${formatBytes(total)}" else "Move ${items.size} to Trash · ${formatBytes(total)}",
-                onClick = { begin(settings.permanentDelete) },
+                text = if (settings.deletesForever) "Delete ${items.size} forever · ${formatBytes(total)}" else "Move ${items.size} to Trash · ${formatBytes(total)}",
+                onClick = { if (settings.deletesForever) confirmForever = true else begin(false) },
                 enabled = items.isNotEmpty() && !busy,
                 container = colors.delete, content = Color.White,
                 icon = Icons.Rounded.Delete,
                 trailingArrow = false,
             )
-            if (!settings.permanentDelete && items.isNotEmpty()) {
+            if (!settings.deletesForever && items.isNotEmpty()) {
                 GhostButton("Delete forever instead", { confirmForever = true }, color = colors.muted)
             }
         }

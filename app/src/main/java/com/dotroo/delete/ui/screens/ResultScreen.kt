@@ -52,8 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dotroo.delete.data.Settings
+import com.dotroo.delete.data.TrashStatus
+import com.dotroo.delete.domain.OpKind
 import com.dotroo.delete.ui.MainViewModel
-import com.dotroo.delete.ui.OpKind
 import com.dotroo.delete.ui.components.BigButton
 import com.dotroo.delete.ui.components.GhostButton
 import com.dotroo.delete.ui.components.ProgressRing
@@ -65,11 +66,16 @@ import com.dotroo.delete.util.formatBytes
 import kotlinx.coroutines.delay
 
 @Composable
-fun ResultScreen(vm: MainViewModel, settings: Settings, onFreeNow: () -> Unit, onNextQueue: () -> Unit, onDone: () -> Unit) {
+fun ResultScreen(vm: MainViewModel, settings: Settings, onFreeNow: (batchId: Long) -> Unit, onNextQueue: () -> Unit, onDone: () -> Unit) {
     val result by vm.lastResult.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val entries by vm.trashEntries.collectAsStateWithLifecycle()
     val colors = Dotroo.colors
     val r = result
+    // What "Free the space now" would delete: this batch only, and only what is still in Trash.
+    val batch = if (r != null && r.kind == OpKind.TRASH) entries.filter { it.batchId == r.batchId && it.status == TrashStatus.IN_TRASH.code } else emptyList()
+    var confirmFree by remember { mutableStateOf(false) }
     val view = LocalView.current
     val level = androidx.compose.runtime.rememberUpdatedState(settings.haptics)
     val haptics = remember(view) { Haptics(view) { level.value } }
@@ -125,11 +131,17 @@ fun ResultScreen(vm: MainViewModel, settings: Settings, onFreeNow: () -> Unit, o
         } else if (r.cancelled && r.items == 0) {
             Text("Nothing was changed", style = MaterialTheme.typography.headlineMedium, color = colors.text)
             Spacer(Modifier.height(8.dp))
-            Text("You cancelled the Android dialog. Everything you staged is still waiting in Review.", style = MaterialTheme.typography.bodyMedium, color = colors.muted, textAlign = TextAlign.Center)
+            Text(
+                "You cancelled the Android dialog. " +
+                    if (r.kind == OpKind.TRASH || r.kind == OpKind.PERMANENT) "Everything you staged is still waiting in Review." else "Everything is still in Trash.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.muted, textAlign = TextAlign.Center)
         } else if (r.items == 0) {
             Text("Couldn't complete that", style = MaterialTheme.typography.headlineMedium, color = colors.text)
             Spacer(Modifier.height(8.dp))
-            Text("Android didn't apply the change to ${r.failed} item${if (r.failed == 1) "" else "s"}. They are still staged, so you can try again.", style = MaterialTheme.typography.bodyMedium, color = colors.muted, textAlign = TextAlign.Center)
+            Text(
+                "Android didn't apply the change to ${r.failed} item${if (r.failed == 1) "" else "s"}. " +
+                    if (r.kind == OpKind.TRASH || r.kind == OpKind.PERMANENT) "They are still staged, so you can try again." else "You can try again from Trash.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.muted, textAlign = TextAlign.Center)
         } else {
             RollingText(formatBytes(shown), MaterialTheme.typography.displayLarge, colors.text)
             Spacer(Modifier.height(4.dp))
@@ -171,15 +183,30 @@ fun ResultScreen(vm: MainViewModel, settings: Settings, onFreeNow: () -> Unit, o
         }
         }
         Spacer(Modifier.height(24.dp))
-        if (r != null && r.kind == OpKind.TRASH && r.items > 0) {
-            BigButton("Free the space now", onFreeNow, container = colors.brand, content = Color.White)
+        if (batch.isNotEmpty()) {
+            BigButton("Free the space now", { confirmFree = true }, enabled = !busy, container = colors.brand, content = Color.White)
             Spacer(Modifier.height(8.dp))
         }
         BigButton("Clean something else", onNextQueue, container = colors.surfaceHigh, content = colors.text)
         GhostButton("Done", onDone, color = colors.muted)
     }
 
-    if (askNotif) {
+    if (confirmFree && r != null) {
+        val total = formatBytes(batch.sumOf { it.bytes })
+        AlertDialog(
+            onDismissRequest = { confirmFree = false },
+            title = { Text("Free $total now?") },
+            text = {
+                Text(
+                    (if (batch.size == 1) "The item you just moved" else "The ${batch.size} items you just moved") +
+                        " to Trash will be deleted permanently and can't be restored. Anything else in Trash stays there.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmFree = false; onFreeNow(r.batchId) }) { Text("Delete forever", color = colors.delete) } },
+            dismissButton = { TextButton(onClick = { confirmFree = false }) { Text("Cancel") } },
+        )
+    }
+    if (askNotif && !confirmFree) {
         AlertDialog(
             onDismissRequest = { askNotif = false; vm.markNotifPromptShown() },
             title = { Text("A gentle weekly nudge?") },

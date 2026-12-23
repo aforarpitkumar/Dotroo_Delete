@@ -101,7 +101,7 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
         val now = System.currentTimeMillis()
         val day = TimeUnit.DAYS.toMillis(1)
-        val items = c.media.loadAll()
+        val items = c.media.loadAll() ?: return Result.success()
         val decisions = c.db.decisions().getAll().associateBy { it.mediaKey }
         val storage = c.media.storage()
         val home = Queues.computeHome(items, decisions, s, storage, emptyList())

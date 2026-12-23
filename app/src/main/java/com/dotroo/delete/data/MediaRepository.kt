@@ -38,6 +38,16 @@ class MediaRepository(private val context: Context) {
         }
     }
 
+    /** Whether every file of this type is visible. If not, a missing file proves nothing about where it went. */
+    fun seesAll(type: MediaType): Boolean {
+        val permission = when {
+            Build.VERSION.SDK_INT < 33 -> Manifest.permission.READ_EXTERNAL_STORAGE
+            type == MediaType.VIDEO -> Manifest.permission.READ_MEDIA_VIDEO
+            else -> Manifest.permission.READ_MEDIA_IMAGES
+        }
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
     fun requiredPermissions(): Array<String> = when {
         Build.VERSION.SDK_INT >= 34 -> arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -51,16 +61,19 @@ class MediaRepository(private val context: Context) {
         else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-    suspend fun loadAll(): List<MediaItem> = withContext(Dispatchers.IO) {
-        query(MediaType.IMAGE, trashed = false) + query(MediaType.VIDEO, trashed = false)
+    /** Everything in the gallery, or null when it could not be read (which is not the same as empty). */
+    suspend fun loadAll(): List<MediaItem>? = load(trashed = false)
+
+    /** Items currently in the system trash (visible to this app with read access), or null when it could not be read. */
+    suspend fun loadTrashed(): List<MediaItem>? = load(trashed = true)
+
+    private suspend fun load(trashed: Boolean): List<MediaItem>? = withContext(Dispatchers.IO) {
+        val images = query(MediaType.IMAGE, trashed) ?: return@withContext null
+        val videos = query(MediaType.VIDEO, trashed) ?: return@withContext null
+        images + videos
     }
 
-    /** Items currently in the system trash (visible to this app with read access). */
-    suspend fun loadTrashed(): List<MediaItem> = withContext(Dispatchers.IO) {
-        query(MediaType.IMAGE, trashed = true) + query(MediaType.VIDEO, trashed = true)
-    }
-
-    private fun query(type: MediaType, trashed: Boolean): List<MediaItem> {
+    private fun query(type: MediaType, trashed: Boolean): List<MediaItem>? {
         val base = if (type == MediaType.VIDEO) MediaItem.VIDEOS_URI else MediaItem.IMAGES_URI
         val cols = buildList {
             add(MediaStore.MediaColumns._ID)
@@ -86,7 +99,7 @@ class MediaRepository(private val context: Context) {
             resolver.query(base, cols, args, null)
         } catch (_: SecurityException) {
             null
-        } ?: return out
+        } ?: return null
         cursor.use { c ->
             val iId = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val iName = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)

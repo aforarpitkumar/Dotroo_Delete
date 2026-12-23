@@ -69,6 +69,9 @@ interface DecisionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: DecisionEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissing(rows: List<DecisionEntity>)
+
     @Query("DELETE FROM decision WHERE mediaKey = :key")
     suspend fun delete(key: Long)
 
@@ -108,14 +111,17 @@ interface TrashDao {
     @Query("SELECT * FROM trash_entry ORDER BY trashedAt DESC")
     fun observeAll(): Flow<List<TrashEntryEntity>>
 
+    @Query("SELECT * FROM trash_entry")
+    suspend fun getAll(): List<TrashEntryEntity>
+
     @Query("SELECT * FROM trash_entry WHERE status = 0")
     suspend fun getInTrash(): List<TrashEntryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entries: List<TrashEntryEntity>)
 
-    @Query("UPDATE trash_entry SET status = :status, resolvedAt = :at WHERE mediaKey IN (:keys)")
-    suspend fun setStatus(keys: List<Long>, status: Int, at: Long)
+    @Query("DELETE FROM trash_entry WHERE mediaKey IN (:keys)")
+    suspend fun deleteMany(keys: List<Long>)
 
     @Query("DELETE FROM trash_entry")
     suspend fun clear()

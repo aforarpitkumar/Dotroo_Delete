@@ -60,7 +60,10 @@ data class StorageInfo(val totalBytes: Long, val freeBytes: Long) {
 }
 
 enum class TrashStatus(val code: Int) {
-    IN_TRASH(0), RESTORED(1), FREED(2);
+    IN_TRASH(0), RESTORED(1), FREED(2),
+
+    /** Written before Android's confirmation opens; the outcome isn't known yet, so it never counts in totals. */
+    PENDING(3);
 
     companion object {
         fun from(code: Int) = entries.firstOrNull { it.code == code } ?: IN_TRASH

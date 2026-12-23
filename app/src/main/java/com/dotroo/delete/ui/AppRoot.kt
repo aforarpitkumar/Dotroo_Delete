@@ -181,7 +181,7 @@ fun AppRoot(vm: MainViewModel, openQueue: String?, onQueueOpened: () -> Unit) {
             ) {
                 ResultScreen(
                     vm, s,
-                    onFreeNow = { vm.freeTrashNow() },
+                    onFreeNow = { vm.freeTrash(batchId = it) },
                     onNextQueue = { nav.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = true } } },
                     onDone = { nav.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = true } } },
                 )

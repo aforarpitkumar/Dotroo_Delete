@@ -144,7 +144,7 @@ fun TrashScreen(vm: MainViewModel) {
             onDismissRequest = { confirmFree = false },
             title = { Text("Free ${formatBytes(total)} now?") },
             text = { Text("${if (inTrash.size == 1) "This item" else "These ${inTrash.size} items"} will be deleted permanently and can't be restored.") },
-            confirmButton = { TextButton(onClick = { confirmFree = false; vm.freeTrashNow() }) { Text("Delete forever", color = colors.delete) } },
+            confirmButton = { TextButton(onClick = { confirmFree = false; vm.freeTrash() }) { Text("Delete forever", color = colors.delete) } },
             dismissButton = { TextButton(onClick = { confirmFree = false }) { Text("Cancel") } },
         )
     }

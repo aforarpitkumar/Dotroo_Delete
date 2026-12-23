@@ -63,7 +63,7 @@ hairline borders instead of shadows. Colours live only in `DotrooColors`; screen
 ```
 app/src/main/java/com/dotroo/delete/
   data/      MediaStore reads, Room (decisions, sessions, trash ledger, hashes), DataStore settings, LibraryStore
-  domain/    queue building, home stats, health score, on-device similar-photo hashing (dHash + sharpness)
+  domain/    DeletionFlow (every trash/delete/restore, survives the app being killed), queue building, home stats, health score, on-device similar-photo hashing (dHash + sharpness)
   ui/        Compose screens, MainViewModel (library, review/trash ops), DeckViewModel (one session)
   ui/components/SwipeStack.kt   gesture + card physics
   util/      Haptics, formatting

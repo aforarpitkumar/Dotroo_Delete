@@ -7,17 +7,23 @@ import androidx.lifecycle.viewModelScope
 import com.dotroo.delete.DotrooApp
 import com.dotroo.delete.data.DecisionEntity
 import com.dotroo.delete.data.DecisionKind
-import com.dotroo.delete.data.DeletionRepository
 import com.dotroo.delete.data.HapticLevel
 import com.dotroo.delete.data.MediaAccess
 import com.dotroo.delete.data.MediaItem
+import com.dotroo.delete.data.MediaType
+import com.dotroo.delete.data.RoomTrashLedger
 import com.dotroo.delete.data.SessionEntity
 import com.dotroo.delete.data.Settings
 import com.dotroo.delete.data.ThemeMode
 import com.dotroo.delete.data.TrashEntryEntity
 import com.dotroo.delete.data.TrashStatus
+import com.dotroo.delete.domain.DeletionFlow
+import com.dotroo.delete.domain.DeviceSnapshot
 import com.dotroo.delete.domain.HomeData
+import com.dotroo.delete.domain.OpKind
+import com.dotroo.delete.domain.OpResult
 import com.dotroo.delete.domain.Queues
+import com.dotroo.delete.domain.Step
 import com.dotroo.delete.util.weekStartMillis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -33,11 +39,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
-
-enum class OpKind { TRASH, PERMANENT, FREE_TRASH, RESTORE }
-
-data class OpResult(val kind: OpKind, val items: Int, val bytes: Long, val failed: Int, val cancelled: Boolean)
 
 sealed interface VmEvent {
     data class Launch(val sender: IntentSender) : VmEvent
@@ -109,12 +112,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            if (access.value != MediaAccess.DENIED) {
-                c.library.refresh()
-                syncTrash()
-            } else {
-                c.library.refresh() // marks the library as loaded (empty)
-            }
+            syncTrash() // also loads the library, or marks it as loaded (empty) without access
             c.library.watchChanges()
         }
     }
@@ -123,15 +121,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val now = c.media.access()
         val changed = now != access.value
         access.value = now
-        viewModelScope.launch {
-            if (changed || c.library.loaded.value) c.library.refresh()
-            syncTrash()
-        }
+        // On a cold start the first load is already on its way; judging the trash before it lands would be a guess.
+        if (changed || c.library.loaded.value) viewModelScope.launch { syncTrash() }
     }
 
     fun onPermissionResult() {
         access.value = c.media.access()
-        viewModelScope.launch { c.library.refresh(); syncTrash() }
+        viewModelScope.launch { syncTrash() }
     }
 
     fun requiredPermissions() = c.media.requiredPermissions()
@@ -148,118 +144,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- review / trash operations --------------------------------------------------------
 
-    private class Op(val kind: OpKind, val chunks: ArrayDeque<List<Long>>, val meta: Map<Long, Meta>, val batchId: Long) {
-        var current: List<Long> = emptyList()
-        var okItems = 0
-        var okBytes = 0L
-        var failed = 0
-    }
+    /** Decides and records what happens to files; this class only shows Android's dialog and the result. */
+    private val deletion = DeletionFlow(RoomTrashLedger(c.db), ::readDevice)
 
-    private data class Meta(val bytes: Long, val name: String, val date: Long)
-
-    private var op: Op? = null
-
-    val permanentDelete get() = settingsOrDefault.value.permanentDelete
     fun canManageMedia() = c.deletion.canManageMedia()
     fun manageMediaIntent() = c.deletion.manageMediaIntent()
 
-    /** Starts moving every staged item to the system trash (or deleting forever when enabled). */
-    fun startReview(permanent: Boolean) {
-        if (op != null) return
-        val items = stagedItems.value
-        if (items.isEmpty()) return
-        begin(if (permanent) OpKind.PERMANENT else OpKind.TRASH, items.map { it.key }, items.associate { it.key to Meta(it.size, it.name, it.dateMillis) })
-    }
+    /** Starts moving every staged item to the system trash (or deleting it forever). */
+    fun startReview(permanent: Boolean) = operate { deletion.delete(stagedItems.value, forever = permanent) }
 
-    /** Permanently deletes everything this app has put in the system trash. */
-    fun freeTrashNow() {
-        if (op != null) return
-        val entries = trashEntries.value.filter { it.status == TrashStatus.IN_TRASH.code }
-        if (entries.isEmpty()) return
-        begin(OpKind.FREE_TRASH, entries.map { it.mediaKey }, entries.associate { it.mediaKey to Meta(it.bytes, it.name, it.dateMillis) })
-    }
+    /** Permanently deletes what this app put in the system trash: one batch, or everything when [batchId] is null. */
+    fun freeTrash(batchId: Long? = null) = operate { deletion.free(batchId) }
 
-    fun restore(keys: List<Long>) {
-        if (op != null || keys.isEmpty()) return
-        val byKey = trashEntries.value.associateBy { it.mediaKey }
-        begin(OpKind.RESTORE, keys, keys.mapNotNull { byKey[it] }.associate { it.mediaKey to Meta(it.bytes, it.name, it.dateMillis) })
-    }
-
-    private fun begin(kind: OpKind, keys: List<Long>, meta: Map<Long, Meta>) {
-        op = Op(kind, ArrayDeque(keys.chunked(DeletionRepository.CHUNK)), meta, System.currentTimeMillis())
-        busy.value = true
-        launchNext()
-    }
-
-    private fun launchNext() {
-        val o = op ?: return
-        val next = o.chunks.removeFirstOrNull()
-        if (next == null) { finish(o, cancelled = false); return }
-        o.current = next
-        val uris = next.map { MediaItem.uriForKey(it) }
-        val sender = try {
-            when (o.kind) {
-                OpKind.TRASH -> c.deletion.trashRequest(uris, true)
-                OpKind.RESTORE -> c.deletion.trashRequest(uris, false)
-                OpKind.PERMANENT, OpKind.FREE_TRASH -> c.deletion.deleteRequest(uris)
-            }
-        } catch (e: Exception) {
-            o.failed += next.size
-            finish(o, cancelled = false)
-            return
-        }
-        events.trySend(VmEvent.Launch(sender))
-    }
+    fun restore(keys: List<Long>) = operate { deletion.restore(keys) }
 
     /** Called with the outcome of the system confirmation dialog. */
     fun onSenderResult(ok: Boolean) {
-        val o = op ?: return
-        if (!ok) { finish(o, cancelled = true); return }
-        viewModelScope.launch {
-            c.library.refresh()
-            val live = c.library.items.value.mapTo(HashSet()) { it.key }
-            val now = System.currentTimeMillis()
-            val cur = o.current
-            val ok2: List<Long> = when (o.kind) {
-                OpKind.TRASH, OpKind.PERMANENT -> cur.filter { it !in live }
-                OpKind.RESTORE -> cur.filter { it in live }
-                OpKind.FREE_TRASH -> cur.filter { it !in live }
+        viewModelScope.launch { perform(deletion.answer(ok)) }
+    }
+
+    private fun operate(start: suspend () -> Step?) {
+        if (busy.value) return
+        busy.value = true
+        viewModelScope.launch { perform(start()) }
+    }
+
+    private suspend fun perform(first: Step?) {
+        var step = first
+        while (step is Step.Ask) {
+            val sender = try {
+                val uris = step.keys.map { MediaItem.uriForKey(it) }
+                when (step.kind) {
+                    OpKind.TRASH -> c.deletion.trashRequest(uris, true)
+                    OpKind.RESTORE -> c.deletion.trashRequest(uris, false)
+                    OpKind.PERMANENT, OpKind.FREE_TRASH -> c.deletion.deleteRequest(uris)
+                }
+            } catch (_: Exception) {
+                null
             }
-            when (o.kind) {
-                OpKind.TRASH -> {
-                    c.db.trash().upsertAll(ok2.map { k ->
-                        val m = o.meta.getValue(k)
-                        TrashEntryEntity(k, o.batchId, now, m.bytes, TrashStatus.IN_TRASH.code, m.name, m.date)
-                    })
-                    c.db.decisions().deleteMany(ok2)
-                }
-                OpKind.PERMANENT -> {
-                    c.db.trash().upsertAll(ok2.map { k ->
-                        val m = o.meta.getValue(k)
-                        TrashEntryEntity(k, o.batchId, now, m.bytes, TrashStatus.FREED.code, m.name, m.date, resolvedAt = now)
-                    })
-                    c.db.decisions().deleteMany(ok2)
-                }
-                OpKind.FREE_TRASH -> c.db.trash().setStatus(ok2, TrashStatus.FREED.code, now)
-                OpKind.RESTORE -> {
-                    c.db.trash().setStatus(ok2, TrashStatus.RESTORED.code, now)
-                    ok2.forEach { k -> c.db.decisions().upsert(DecisionEntity(k, DecisionKind.KEEP.code, now, 0, o.meta[k]?.bytes ?: 0)) }
-                }
+            if (sender != null) {
+                events.trySend(VmEvent.Launch(sender))
+                return // still busy until Android's dialog answers
             }
-            o.okItems += ok2.size
-            o.okBytes += ok2.sumOf { o.meta[it]?.bytes ?: 0L }
-            o.failed += cur.size - ok2.size
-            launchNext()
+            step = deletion.requestFailed()
+        }
+        busy.value = false
+        if (step is Step.Done) show(step.result)
+    }
+
+    private fun show(result: OpResult) {
+        lastResult.value = result
+        events.trySend(VmEvent.Done(result))
+    }
+
+    /** Reloads the gallery and the system trash together. Null when either could not be read. */
+    private suspend fun readDevice(): DeviceSnapshot? {
+        if (!c.library.refresh()) return null
+        val trashed = c.media.loadTrashed() ?: return null
+        trashedLive.value = trashed.associateBy { it.key }
+        val live = c.library.items.value
+        return withContext(Dispatchers.Default) {
+            DeviceSnapshot(
+                library = live.associate { it.key to it.size },
+                trash = trashed.associate { it.key to it.size },
+                seesAllImages = c.media.seesAll(MediaType.IMAGE),
+                seesAllVideos = c.media.seesAll(MediaType.VIDEO),
+            )
         }
     }
 
-    private fun finish(o: Op, cancelled: Boolean) {
-        op = null
-        busy.value = false
-        val result = OpResult(o.kind, o.okItems, o.okBytes, o.failed, cancelled)
-        lastResult.value = result
-        events.trySend(VmEvent.Done(result))
-        viewModelScope.launch { syncTrash() }
+    /** Reloads the device and corrects the ledger, finishing any operation a killed process left behind. */
+    private suspend fun syncTrash() {
+        deletion.sync()?.let { show(it) }
     }
 
     /** Takes an item out of the review tray and marks it Keep. */
@@ -270,30 +226,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Reconciles the ledger with what the system trash actually holds. */
-    suspend fun syncTrash() {
-        if (access.value == MediaAccess.DENIED) return
-        val live = c.library.items.value.mapTo(HashSet()) { it.key }
-        val trashed = c.media.loadTrashed().associateBy { it.key }
-        trashedLive.value = trashed
-        val inTrash = c.db.trash().getInTrash()
-        if (inTrash.isEmpty()) return
-        val now = System.currentTimeMillis()
-        // An entry the system no longer lists, and that is not back in the library, has expired or been freed.
-        val gone = inTrash.filter { it.mediaKey !in trashed }
-        val restored = gone.filter { it.mediaKey in live }.map { it.mediaKey }
-        val freed = gone.filter { it.mediaKey !in live }.map { it.mediaKey }
-        if (freed.isNotEmpty()) c.db.trash().setStatus(freed, TrashStatus.FREED.code, now)
-        if (restored.isNotEmpty()) {
-            c.db.trash().setStatus(restored, TrashStatus.RESTORED.code, now)
-            restored.forEach { k -> c.db.decisions().upsert(DecisionEntity(k, DecisionKind.KEEP.code, now, 0, 0)) }
-        }
-    }
-
     // ----- progress ---------------------------------------------------------------------------
 
     private fun computeProgress(entries: List<TrashEntryEntity>, sess: List<SessionEntity>, s: Settings, dm: Map<Long, DecisionEntity>): ProgressData {
-        val counted = entries.filter { it.status != TrashStatus.RESTORED.code }
+        val counted = entries.filter { it.status == TrashStatus.IN_TRASH.code || it.status == TrashStatus.FREED.code }
         val cleared = counted.sumOf { it.bytes }
         val freed = counted.filter { it.status == TrashStatus.FREED.code }.sumOf { it.bytes }
         val inTrash = counted.filter { it.status == TrashStatus.IN_TRASH.code }.sumOf { it.bytes }

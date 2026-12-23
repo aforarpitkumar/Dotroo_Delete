@@ -42,19 +42,25 @@ class LibraryStore(
     private var analysisJob: Job? = null
     private var watching = false
 
-    suspend fun refresh() = mutex.withLock {
+    /** Reloads the library. Returns false when it could not be read, in which case the last good list is kept. */
+    suspend fun refresh(): Boolean = mutex.withLock {
         if (media.access() == MediaAccess.DENIED) {
             _items.value = emptyList()
             _loaded.value = true
-            return@withLock
+            return@withLock false
         }
         _loading.value = true
         val fresh = withContext(Dispatchers.IO) { media.loadAll() }
+        _loading.value = false
+        if (fresh == null) {
+            _loaded.value = true
+            return@withLock false
+        }
         _items.value = fresh
         _loaded.value = true
-        _loading.value = false
         if (fresh.isNotEmpty()) pruneVanished(fresh)
         startAnalysis(fresh)
+        true
     }
 
     /** Begin listening for external changes (new photos, edits elsewhere). */

@@ -38,7 +38,13 @@ data class Settings(
     val lastSuggestionNotifAt: Long = 0L,
     val lastStorageNotifAt: Long = 0L,
     val lastTrashNotifAt: Long = 0L,
-)
+) {
+    /**
+     * Whether confirming a review skips the trash. Only Advanced shows that switch, so Easy mode always uses the
+     * trash, even if the switch was left on. Read this, not [permanentDelete], when deciding how to delete.
+     */
+    val deletesForever: Boolean get() = advancedMode && permanentDelete
+}
 
 class SettingsRepository(private val context: Context) {
     private object K {
