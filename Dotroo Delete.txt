@@ -1,0 +1,427 @@
+# Smart Swipe Storage Cleaner
+
+## 1. App Concept
+
+The app is a **smart phone-storage cleaning application** designed to make deleting unnecessary files extremely simple, fast, and satisfying.
+
+The main idea is to replace the traditional process of opening file managers, browsing folders, selecting hundreds of files, and manually deleting them with a **simple swipe-based cleaning experience**.
+
+Think of it as **“Tinder for your phone storage.”**
+
+The app scans the user's device, identifies media and files that may be taking unnecessary space, organizes them into useful categories, and presents them in a simple visual interface where the user can quickly decide whether to keep or delete each item.
+
+The goal is:
+
+> **Find unnecessary files → Swipe through them → Delete what you don't need → Recover storage.**
+
+---
+
+# 2. The Core User Experience
+
+When the user opens the app for the first time, the app analyzes the device's available media and storage information.
+
+It should provide a simple overview such as:
+
+**Your storage is 91% full**
+
+**128 GB total**  
+**116 GB used**  
+**12 GB available**
+
+Then the app should explain where the storage is being consumed.
+
+For example:
+
+- Photos — 18.4 GB
+- Videos — 31.2 GB
+- WhatsApp Media — 12.7 GB
+- Screenshots — 3.4 GB
+- Downloads — 5.8 GB
+- Duplicate/Similar Photos — 4.2 GB
+- Large Files — 8.6 GB
+
+The user can then choose what they want to clean.
+
+---
+
+# 3. Swipe-to-Clean System
+
+The primary feature of the application is the swipe-based cleaning interface.
+
+The app displays one file/media item at a time.
+
+For example:
+
+**[Large photo preview]**
+
+`WhatsApp Images`  
+`2.4 MB`  
+`Received 8 months ago`
+
+The user can interact with it using simple gestures.
+
+### Swipe Left
+**Delete**
+
+The item is moved to the app/system trash mechanism where supported.
+
+### Swipe Right
+**Keep**
+
+The item is skipped and remains on the device.
+
+### Optional Swipe Up
+**Keep / Favorite**
+
+Useful for quickly marking something that the user definitely wants to preserve.
+
+### Undo
+
+A prominent undo action should always be available during a cleaning session so that users can easily reverse their previous decision.
+
+The experience should feel extremely fast:
+
+**See → Decide → Swipe → Next**
+
+There should be very little friction between files.
+
+---
+
+# 4. What the App Should Clean
+
+The application should not be limited to the normal camera gallery.
+
+It should identify multiple types of storage clutter.
+
+## Photos
+
+- Old photos
+- Unwanted photos
+- Screenshots
+- Downloaded images
+- Memes
+- Forwarded images
+- Duplicate photos
+- Similar photos
+
+## Videos
+
+- Large videos
+- Old videos
+- Downloaded videos
+- Screen recordings
+- WhatsApp videos
+- Duplicate videos
+
+## WhatsApp Media
+
+A dedicated WhatsApp cleanup section should identify accessible WhatsApp media and organize it separately.
+
+For example:
+
+**WhatsApp Cleanup**
+
+- Images
+- Videos
+- GIFs
+- Documents
+- Sent media
+- Received media
+- Large media
+- Older media
+
+The user should be able to clean WhatsApp media using the same swipe experience.
+
+## Screenshots
+
+Screenshots deserve their own category because users frequently accumulate hundreds of them without realizing how much storage they consume.
+
+Example:
+
+> **642 screenshots**  
+> **2.8 GB**
+
+Then allow the user to swipe through them quickly.
+
+## Downloads
+
+Identify old downloaded files and allow the user to review and remove them.
+
+## Large Files
+
+Show files that consume significant storage.
+
+For example:
+
+> **Largest files**
+>
+> 1.2 GB  
+> 842 MB  
+> 631 MB  
+> 524 MB
+
+The user can review them before deleting.
+
+---
+
+# 5. Smart Cleanup
+
+The application should not force users to swipe through everything.
+
+It should intelligently identify files that are highly likely to be unnecessary.
+
+Examples:
+
+- Duplicate photos
+- Similar photos
+- Blurry photos
+- Old screenshots
+- Extremely large videos
+- Old downloads
+- Repeated images
+- Forgotten media
+- Unused downloaded files
+
+The app can then provide suggestions such as:
+
+> **We found 4.8 GB of potential clutter.**
+
+**Review manually →**
+
+or
+
+**Clean obvious junk →**
+
+The user should always remain in control of deletion.
+
+---
+
+# 6. Duplicate & Similar Photo Detection
+
+One important feature is identifying photos that are duplicates or extremely similar.
+
+For example, if the user took 15 nearly identical photos, the app could group them:
+
+> **15 similar photos**  
+> **Keep the best ones and remove the rest**
+
+The app should never blindly delete these files.
+
+Instead, it should show the group and allow the user to decide which ones to keep.
+
+---
+
+# 7. Storage Dashboard
+
+The home screen should provide a clear picture of the user's storage situation.
+
+For example:
+
+**Storage Health**
+
+### 91% Used
+
+**116 GB / 128 GB**
+
+Then show:
+
+**Potentially recoverable**
+
+### 14.8 GB
+
+Break this down into categories.
+
+The dashboard should make it immediately obvious:
+
+1. How much storage is being used.
+2. What is consuming the most space.
+3. How much space could potentially be recovered.
+4. What the user should clean first.
+
+---
+
+# 8. Storage Health Score
+
+The application can introduce a simple score to make storage management easier to understand.
+
+For example:
+
+### Storage Health
+**82 / 100**
+
+The score can consider things such as:
+
+- Available storage
+- Amount of unnecessary media
+- Number of large files
+- Duplicate media
+- Old clutter
+
+The purpose isn't to pretend that the score is a technical measurement. It is simply a friendly way of telling users:
+
+> **Your phone is getting cluttered.**
+
+---
+
+# 9. Smart Notifications
+
+Notifications should be useful and contextual rather than annoying.
+
+For example:
+
+### Storage Warning
+
+> **Your storage is almost full**
+>
+> You only have 5.2 GB remaining.
+>
+> You could potentially free 11 GB.
+>
+> **Clean now**
+
+Another example:
+
+### Weekly Cleanup
+
+> **Time for a quick cleanup 🧹**
+>
+> You added 438 new photos this week.
+>
+> Review them in under 5 minutes.
+
+Another:
+
+### Large Storage Discovery
+
+> **We found 8.4 GB of large files**
+>
+> Review them before your storage fills up.
+
+Users should have complete control over notifications:
+
+- Notifications On/Off
+- Storage warnings
+- Weekly cleanup reminders
+- Large-file alerts
+- Custom notification frequency
+
+---
+
+# 10. Cleanup Session
+
+Every cleanup session should have a clear beginning and end.
+
+For example:
+
+### Before
+
+**Potential cleanup: 7.4 GB**
+
+### During
+
+**342 items reviewed**
+
+**Swipe progress: 68%**
+
+### After
+
+> 🎉 **Great cleanup!**
+>
+> 186 items removed
+>
+> **4.7 GB recovered**
+
+The app should make the result feel satisfying without becoming overly gamified.
+
+---
+
+# 11. Privacy-First Approach
+
+Privacy should be one of the major selling points.
+
+The application is dealing with extremely personal information such as:
+
+- Personal photographs
+- Family photographs
+- WhatsApp conversations/media
+- Videos
+- Documents
+
+Therefore, the app should aim to perform scanning and processing **locally on the device wherever technically possible**.
+
+The marketing message should be simple:
+
+> **Your photos stay on your phone.**
+
+The app should not require users to upload their personal media to a cloud server just to perform basic cleaning.
+
+---
+
+# 12. Design Philosophy
+
+The application should feel:
+
+- Modern
+- Minimal
+- Fast
+- Premium
+- Friendly
+- Visual
+- Extremely easy to understand
+
+The swipe interaction should feel smooth and satisfying.
+
+Animations, haptic feedback, transitions, progress indicators, deletion animations, and undo interactions should make the app feel polished.
+
+However, the UI should never become complicated.
+
+The user should be able to open the application and understand what to do within a few seconds.
+
+---
+
+# 13. Main Navigation
+
+A simple structure could be:
+
+### Home
+Storage overview and recommended cleanup.
+
+### Clean
+Swipe-based cleaning experience.
+
+### Categories
+Photos, videos, WhatsApp, screenshots, downloads, duplicates, large files, etc.
+
+### Activity
+Previous cleanup sessions and storage recovered.
+
+### Settings
+Notifications, privacy, haptics, theme, cleanup preferences, etc.
+
+---
+
+# 14. The Core Product Philosophy
+
+The app should solve one very common problem:
+
+> **People don't want to spend 30 minutes manually cleaning their phone.**
+
+They want something that tells them:
+
+> **“Your phone is full. Here are the things you probably don't need. Just swipe.”**
+
+Therefore, the entire product should revolve around **speed, simplicity, confidence, and control**.
+
+The user should never feel like they are operating a complicated file manager.
+
+They should feel like the app is doing the hard work of finding clutter, while the user simply makes the final decision.
+
+---
+
+# 15. One-Line Description
+
+**A privacy-first smart storage cleaner that finds unwanted photos, videos, WhatsApp media, screenshots, duplicates, downloads, and large files, then lets users quickly clean their phone using a simple swipe-to-keep or swipe-to-delete experience.**
+
+# 16. Core Tagline
+
+> **Swipe your way to a cleaner phone.**
