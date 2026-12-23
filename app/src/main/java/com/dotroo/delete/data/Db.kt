@@ -81,11 +81,8 @@ interface DecisionDao {
     @Query("DELETE FROM decision")
     suspend fun clear()
 
-    @Query("SELECT COUNT(*) FROM decision WHERE kind = 1")
-    fun observeStagedCount(): Flow<Int>
-
-    @Query("SELECT COALESCE(SUM(size), 0) FROM decision WHERE kind = 1")
-    fun observeStagedBytes(): Flow<Long>
+    @Query("SELECT mediaKey FROM decision WHERE kind = 1")
+    fun observeStagedKeys(): Flow<List<Long>>
 }
 
 @Dao

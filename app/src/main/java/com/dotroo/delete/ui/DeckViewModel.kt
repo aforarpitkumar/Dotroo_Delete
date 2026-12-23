@@ -7,15 +7,19 @@ import com.dotroo.delete.data.DecisionEntity
 import com.dotroo.delete.data.DecisionKind
 import com.dotroo.delete.data.MediaItem
 import com.dotroo.delete.data.SessionEntity
+import com.dotroo.delete.domain.QueueSpec
 import com.dotroo.delete.domain.Queues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class DeckAction { DELETE, KEEP, MAYBE }
 
@@ -30,6 +34,8 @@ data class DeckState(
     val maybes: Int = 0,
     /** Bytes staged for deletion during this session. */
     val sessionStagedBytes: Long = 0,
+    /** Where to go from here; worked out when the queue runs out, null when nothing is left anywhere. */
+    val next: QueueSpec? = null,
 ) {
     val finished: Boolean get() = !loading && pos >= queue.size
     val decided: Int get() = keeps + deletes + maybes
@@ -47,9 +53,9 @@ class DeckViewModel(private val c: AppContainer, val queueId: String) : ViewMode
     var state by mutableStateOf(DeckState(title = Queues.titleFor(queueId)))
         private set
 
-    val stagedCount: StateFlow<Int> = c.db.decisions().observeStagedCount()
+    val stagedCount: StateFlow<Int> = c.library.staged.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-    val stagedBytes: StateFlow<Long> = c.db.decisions().observeStagedBytes()
+    val stagedBytes: StateFlow<Long> = c.library.staged.map { list -> list.sumOf { it.size } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val settings = c.settings.flow
@@ -70,7 +76,17 @@ class DeckViewModel(private val c: AppContainer, val queueId: String) : ViewMode
             val id = if (q.items.isEmpty()) 0L else c.db.sessions().insert(session)
             session = session.copy(id = id)
             state = state.copy(loading = false, title = q.spec.title, queue = q.items, notes = q.notes)
+            if (q.items.isEmpty()) findNext()
         }
+    }
+
+    private suspend fun findNext() {
+        val decisions = HashMap(known) // this session's decisions included, even if the database is still catching up
+        val s = c.settings.flow.first()
+        val next = withContext(Dispatchers.Default) {
+            Queues.next(queueId, Queues.computeHome(c.library.items.value, decisions, s, c.media.storage(), c.library.similar.value))
+        }
+        state = state.copy(next = next)
     }
 
     fun decide(action: DeckAction) {
@@ -97,6 +113,7 @@ class DeckViewModel(private val c: AppContainer, val queueId: String) : ViewMode
         )
         persistSession()
         val now = state
+        if (now.finished) viewModelScope.launch { findNext() }
         if (now.finished && !sessionCounted) {
             sessionCounted = true
             viewModelScope.launch { c.settings.incrementSessions() }

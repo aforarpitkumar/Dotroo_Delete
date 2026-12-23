@@ -135,10 +135,11 @@ fun AppRoot(vm: MainViewModel, openQueue: String?, onQueueOpened: () -> Unit) {
                 })
             }
             composable(Routes.PERMISSION) {
-                PermissionScreen(access, vm.requiredPermissions()) {
-                    vm.onPermissionResult()
-                    if (vm.access.value != MediaAccess.DENIED) nav.navigate(Routes.HOME) { popUpTo(Routes.PERMISSION) { inclusive = true } }
+                // Also covers access granted from Android's settings page, where no result comes back to the button.
+                LaunchedEffect(access) {
+                    if (access != MediaAccess.DENIED) nav.navigate(Routes.HOME) { popUpTo(Routes.PERMISSION) { inclusive = true } }
                 }
+                PermissionScreen(access, vm.requiredPermissions(), onResult = vm::onPermissionResult)
             }
             composable(Routes.HOME) {
                 if (access == MediaAccess.DENIED) {
@@ -169,7 +170,8 @@ fun AppRoot(vm: MainViewModel, openQueue: String?, onQueueOpened: () -> Unit) {
                     vm = deckVm, settings = s,
                     onExit = { nav.popBackStack() },
                     onReview = { nav.navigate(Routes.REVIEW) },
-                    onNextQueue = { nav.popBackStack() },
+                    // Replaces this deck, so Back from the next one still returns to where the user started.
+                    onNextQueue = { next -> nav.navigate(Routes.deck(next)) { popUpTo(Routes.DECK) { inclusive = true } } },
                     onFirstSwipe = { vm.markCoachSeen() },
                 )
             }

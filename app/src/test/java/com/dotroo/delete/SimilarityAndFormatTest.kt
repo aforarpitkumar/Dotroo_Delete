@@ -43,11 +43,11 @@ class SimilarityAndFormatTest {
     }
 
     @Test fun bytesAreFormattedLikeAndroidSettings() {
-        assertEquals("0 B", formatBytes(0))
-        assertEquals("999 B", formatBytes(999))
-        assertEquals("1.5 MB", formatBytes(1_500_000))
-        assertEquals("412 MB", formatBytes(412_000_000))
-        assertEquals("3.2 GB", formatBytes(3_200_000_000))
+        assertEquals("0\u00A0B", formatBytes(0))
+        assertEquals("999\u00A0B", formatBytes(999))
+        assertEquals("1.5\u00A0MB", formatBytes(1_500_000))
+        assertEquals("412\u00A0MB", formatBytes(412_000_000))
+        assertEquals("3.2\u00A0GB", formatBytes(3_200_000_000))
     }
 
     @Test fun monthKeysSortChronologically() {

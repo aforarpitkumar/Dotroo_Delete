@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
@@ -41,15 +42,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size
+import com.dotroo.delete.data.MediaItem
 import com.dotroo.delete.data.Settings
 import com.dotroo.delete.ui.MainViewModel
 import com.dotroo.delete.ui.components.BigButton
 import com.dotroo.delete.ui.components.CircleButton
+import com.dotroo.delete.ui.components.MediaViewer
+import com.dotroo.delete.ui.components.VideoBadge
 import com.dotroo.delete.ui.components.softCard
 import androidx.compose.ui.text.font.FontWeight
 import com.dotroo.delete.ui.components.GhostButton
@@ -65,6 +72,7 @@ fun ReviewScreen(vm: MainViewModel, settings: Settings, onBack: () -> Unit) {
     val total = items.sumOf { it.size }
     var explainer by remember { mutableStateOf<Boolean?>(null) } // pending permanent flag
     var confirmForever by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<MediaItem?>(null) }
 
     fun begin(permanent: Boolean) {
         if (!settings.explainerSeen && !vm.canManageMedia()) explainer = permanent else vm.startReview(permanent)
@@ -90,18 +98,23 @@ fun ReviewScreen(vm: MainViewModel, settings: Settings, onBack: () -> Unit) {
             }
         } else {
             Text(
-                "These stay on your phone until you confirm. Tap × to take one back.",
+                "These stay on your phone until you confirm. Tap one to look closer, or × to take it back.",
                 style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                // Three across on a phone; fewer when large text needs bigger tiles, more on a tablet.
+                columns = GridCells.Adaptive(96.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(items, key = { it.key }) { item ->
-                    Box(Modifier.aspectRatio(1f).softCard(22.dp, elevation = 8.dp, color = colors.surfaceHigh)) {
+                    Box(
+                        Modifier.aspectRatio(1f).softCard(22.dp, elevation = 8.dp, color = colors.surfaceHigh)
+                            .clickable(onClickLabel = "Look closer") { viewing = item }
+                            .semantics { contentDescription = "${if (item.isVideo) "Video" else "Photo"}, ${formatBytes(item.size)}" },
+                    ) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current).data(item.uri).size(Size(320, 320)).build(),
                             contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
@@ -110,10 +123,13 @@ fun ReviewScreen(vm: MainViewModel, settings: Settings, onBack: () -> Unit) {
                             formatBytes(item.size), style = MaterialTheme.typography.labelMedium, color = Color.White,
                             modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 2.dp),
                         )
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp).clip(CircleShape).background(Color(0x99000000)).clickable { vm.rescue(item.key) },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Close, "Keep this one", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                        if (item.isVideo) VideoBadge(item.durationMs, Modifier.align(Alignment.TopStart).padding(6.dp))
+                        // A full-size touch target around a small button, so it isn't missed (or hit) by accident.
+                        Box(Modifier.align(Alignment.TopEnd).size(48.dp).clickable { vm.rescue(item.key) }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Close, "Keep this one", tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -136,6 +152,11 @@ fun ReviewScreen(vm: MainViewModel, settings: Settings, onBack: () -> Unit) {
         }
     }
 
+    viewing?.let { item ->
+        MediaViewer(item, onClose = { viewing = null }) {
+            BigButton("Keep this one", { viewing = null; vm.rescue(item.key) }, container = Color.White, content = Color.Black, icon = Icons.Rounded.Check)
+        }
+    }
     explainer?.let { permanent ->
         AlertDialog(
             onDismissRequest = { explainer = null },

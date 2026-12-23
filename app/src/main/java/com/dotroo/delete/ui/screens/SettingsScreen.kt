@@ -1,7 +1,6 @@
 package com.dotroo.delete.ui.screens
 
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +44,7 @@ import com.dotroo.delete.data.Settings
 import com.dotroo.delete.data.ThemeMode
 import com.dotroo.delete.ui.MainViewModel
 import com.dotroo.delete.ui.theme.Dotroo
+import com.dotroo.delete.util.openAppSettings
 import com.dotroo.delete.ui.components.ChoiceChip
 import com.dotroo.delete.ui.components.PageHeader
 import com.dotroo.delete.ui.components.softCard
@@ -130,7 +130,7 @@ fun SettingsScreen(vm: MainViewModel, s: Settings) {
                 if (s.advancedMode) Toggle("Hide previews in recent apps", "Blocks screenshots and app-switcher thumbnails", s.hidePreviews, vm::setHidePreviews)
                 Row(
                     Modifier.fillMaxWidth().clickable {
-                        ctx.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                        ctx.openAppSettings()
                     }.padding(horizontal = 20.dp, vertical = 14.dp),
                 ) { Text("Manage photo access", style = MaterialTheme.typography.bodyLarge, color = colors.brand) }
                 if (s.advancedMode) {

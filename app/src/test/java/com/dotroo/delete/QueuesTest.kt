@@ -84,4 +84,45 @@ class QueuesTest {
         assertEquals(2, shots.total)
         assertFalse(home.recommended == null)
     }
+
+    // ----- what "Next" opens after a finished queue ---------------------------------------------
+
+    private val day = 24L * 60 * 60 * 1000
+    private fun homeOf(items: List<MediaItem>, done: List<MediaItem> = emptyList()) =
+        Queues.computeHome(items, done.associate { it.key to decision(it, DecisionKind.KEEP) }, Settings(), StorageInfo(100_000_000_000, 50_000_000_000), emptyList())
+
+    @Test fun nextAfterAMonthIsTheNextOlderMonthThenWrapsRound() {
+        val newest = item(1, date = 1_700_000_000_000); val middle = item(2, date = newest.dateMillis - 40 * day); val oldest = item(3, date = newest.dateMillis - 80 * day)
+        val all = listOf(newest, middle, oldest)
+        val keys = homeOf(all).months.map { Queues.MONTH_PREFIX + it.key }
+        assertEquals(keys[1], Queues.next(keys[0], homeOf(all, done = listOf(newest)))!!.id)
+        assertEquals(keys[0], Queues.next(keys[2], homeOf(all, done = listOf(oldest)))!!.id)
+        assertEquals("skips months already done", keys[2], Queues.next(keys[0], homeOf(all, done = listOf(newest, middle)))!!.id)
+    }
+
+    @Test fun nextAfterACategoryIsTheBiggestOtherCategory() {
+        val shot = item(1, path = "Pictures/Screenshots/", name = "Screenshot_1.png")
+        val small = item(2, path = "Download/", size = 1_000)
+        val big = item(3, path = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/", size = 9_000_000)
+        assertEquals(Queues.WHATSAPP, Queues.next(Queues.SCREENSHOTS, homeOf(listOf(shot, small, big), done = listOf(shot)))!!.id)
+    }
+
+    @Test fun nextNeverOffersTheQueueJustFinishedAndEndsWhenNothingIsLeft() {
+        val a = item(1); val b = item(2, path = "Download/")
+        listOf(Queues.ALL, Queues.DOWNLOADS, Queues.RANDOM, Queues.FOLDER_PREFIX + "Camera", homeOf(listOf(a)).recommended!!.id).forEach { id ->
+            assertEquals("after $id", null, Queues.next(id, homeOf(listOf(a, b), done = listOf(a, b))))
+            val next = Queues.next(id, homeOf(listOf(a, b), done = listOf(b)))
+            assertTrue("after $id got ${next?.id}", next == null || next.count > 0 && (next.id != id || id == Queues.RANDOM))
+        }
+    }
+
+    @Test fun nextAfterQuick25IsAnotherOne() {
+        assertEquals(Queues.RANDOM, Queues.next(Queues.RANDOM, homeOf(listOf(item(1), item(2))))!!.id)
+    }
+
+    @Test fun anEmptyGalleryIsNotTheSameAsAFinishedOne() {
+        assertTrue(homeOf(emptyList()).nothingVisible)
+        val a = item(1)
+        assertFalse(homeOf(listOf(a), done = listOf(a)).nothingVisible)
+    }
 }

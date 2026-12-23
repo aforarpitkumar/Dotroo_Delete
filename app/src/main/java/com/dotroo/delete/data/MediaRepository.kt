@@ -28,10 +28,15 @@ class MediaRepository(private val context: Context) {
     fun access(): MediaAccess {
         fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
         return when {
-            Build.VERSION.SDK_INT >= 33 -> when {
-                granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO) -> MediaAccess.FULL
-                Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.PARTIAL
-                else -> MediaAccess.DENIED
+            Build.VERSION.SDK_INT >= 33 -> {
+                val images = granted(Manifest.permission.READ_MEDIA_IMAGES)
+                val videos = granted(Manifest.permission.READ_MEDIA_VIDEO)
+                when {
+                    images && videos -> MediaAccess.FULL
+                    images || videos -> MediaAccess.PARTIAL
+                    Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.PARTIAL
+                    else -> MediaAccess.DENIED
+                }
             }
             granted(Manifest.permission.READ_EXTERNAL_STORAGE) -> MediaAccess.FULL
             else -> MediaAccess.DENIED

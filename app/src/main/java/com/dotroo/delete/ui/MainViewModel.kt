@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -78,18 +77,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .map { list -> list.associateBy { it.mediaKey } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    val stagedCount = c.db.decisions().observeStagedCount().stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-    val stagedBytes = c.db.decisions().observeStagedBytes().stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+    val stagedItems: StateFlow<List<MediaItem>> = c.library.staged.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val stagedCount = stagedItems.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val stagedBytes = stagedItems.map { list -> list.sumOf { it.size } }.stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
 
     val home: StateFlow<HomeData?> = combine(
         c.library.items, decisionMap, settingsOrDefault, c.library.similar, c.library.loaded,
     ) { items, decisions, s, similar, loaded ->
         if (!loaded) null else Queues.computeHome(items, decisions, s, c.media.storage(), similar)
     }.conflate().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    val stagedItems: StateFlow<List<MediaItem>> = combine(c.library.items, decisionMap) { items, dm ->
-        items.filter { dm[it.key]?.kind == DecisionKind.STAGED.code }.sortedByDescending { it.size }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val trashEntries: StateFlow<List<TrashEntryEntity>> = c.db.trash().observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -132,13 +128,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun requiredPermissions() = c.media.requiredPermissions()
 
-    /** Resolves the queue the big centre button should open, computing it on demand if Home isn't on screen. */
+    /** Resolves the queue the big centre button should open. Worked out fresh: [home] goes stale while it is off screen. */
     fun recommendedQueue(onResult: (String) -> Unit) {
         viewModelScope.launch {
-            val id = home.value?.recommended?.id
-                ?: kotlinx.coroutines.withTimeoutOrNull(3000) { home.filterNotNull().first() }?.recommended?.id
-                ?: Queues.RANDOM
-            onResult(id)
+            c.library.loaded.first { it }
+            val home = withContext(Dispatchers.Default) {
+                Queues.computeHome(c.library.items.value, decisionMap.value, settingsOrDefault.value, c.media.storage(), c.library.similar.value)
+            }
+            onResult(home.recommended?.id ?: Queues.RANDOM)
         }
     }
 

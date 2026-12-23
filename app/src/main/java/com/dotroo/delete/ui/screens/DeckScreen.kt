@@ -8,7 +8,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +20,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,21 +54,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.DisposableEffect
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.size.Size
 import com.dotroo.delete.data.MediaItem
 import com.dotroo.delete.data.Settings
+import com.dotroo.delete.domain.QueueSpec
 import com.dotroo.delete.ui.DeckAction
 import com.dotroo.delete.ui.DeckViewModel
 import com.dotroo.delete.ui.components.BigButton
 import com.dotroo.delete.ui.components.GhostButton
+import com.dotroo.delete.ui.components.MediaViewer
 import com.dotroo.delete.ui.components.RollingText
 import com.dotroo.delete.ui.components.StatTile
 import com.dotroo.delete.ui.components.CircleButton
@@ -77,12 +71,13 @@ import com.dotroo.delete.ui.components.softCard
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.dotroo.delete.ui.components.SwipeStack
 import com.dotroo.delete.ui.components.rememberSwipeStackState
 import com.dotroo.delete.ui.theme.Dotroo
 import com.dotroo.delete.util.Haptics
 import com.dotroo.delete.util.formatBytes
-import androidx.media3.common.MediaItem as ExoMediaItem
 
 @Composable
 fun DeckScreen(
@@ -90,7 +85,7 @@ fun DeckScreen(
     settings: Settings,
     onExit: () -> Unit,
     onReview: () -> Unit,
-    onNextQueue: () -> Unit,
+    onNextQueue: (queueId: String) -> Unit,
     onFirstSwipe: () -> Unit,
 ) {
     val state = vm.state // snapshot state: written synchronously by each swipe
@@ -103,8 +98,7 @@ fun DeckScreen(
     var viewing by remember { mutableStateOf<MediaItem?>(null) }
     val colors = Dotroo.colors
 
-    BackHandler(enabled = viewing == null) { onExit() }
-    BackHandler(enabled = viewing != null) { viewing = null }
+    BackHandler { onExit() }
 
     Box(Modifier.fillMaxSize().background(colors.bg)) {
         // Edge glow that follows the drag: red on the left, green on the right, amber on top.
@@ -122,7 +116,7 @@ fun DeckScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleButton(Icons.Rounded.Close, "Close", onExit, size = 46.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(state.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.text, maxLines = 1)
+                    Text(state.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!state.loading && state.queue.isNotEmpty()) {
                         Text(
                             "${(state.pos + 1).coerceAtMost(state.queue.size)} of ${state.queue.size}",
@@ -189,6 +183,7 @@ fun DeckScreen(
                             stagedCount = stagedCount, stagedBytes = stagedBytes,
                             canUndo = vm.canUndo,
                             onUndo = ::undo,
+                            next = state.next,
                             onReview = onReview, onNext = onNextQueue, onDone = onExit,
                         )
                     }
@@ -207,11 +202,11 @@ fun DeckScreen(
         }
 
         viewing?.let { item ->
-            Viewer(
-                item = item,
-                onClose = { viewing = null },
-                onDecide = { a -> viewing = null; stack.trigger(a) },
-            )
+            MediaViewer(item, onClose = { viewing = null }) {
+                fun decide(a: DeckAction) { viewing = null; stack.trigger(a) }
+                RoundAction(Icons.Rounded.Delete, "Delete", Color(0xFFFF8A80) to Color(0xFFFF4D5A), 64.dp, { decide(DeckAction.DELETE) })
+                RoundAction(Icons.Rounded.Check, "Keep", TileColors.Green, 64.dp, { decide(DeckAction.KEEP) })
+            }
         }
     }
 }
@@ -312,15 +307,16 @@ private fun FinishedPanel(
     sessionBytes: Long,
     stagedCount: Int, stagedBytes: Long,
     canUndo: Boolean,
-    onUndo: () -> Unit, onReview: () -> Unit, onNext: () -> Unit, onDone: () -> Unit,
+    next: QueueSpec?,
+    onUndo: () -> Unit, onReview: () -> Unit, onNext: (queueId: String) -> Unit, onDone: () -> Unit,
 ) {
     val colors = Dotroo.colors
-    Column(modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(if (empty) "Nothing to review here" else "Queue finished", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = colors.text)
+    Column(modifier.verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(if (empty) "Nothing to review here" else "Queue finished", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = colors.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(
             if (empty) "You've already been through everything in this queue." else "Nice. Nothing is deleted until you confirm it.",
-            style = MaterialTheme.typography.bodyMedium, color = colors.muted,
+            style = MaterialTheme.typography.bodyMedium, color = colors.muted, textAlign = TextAlign.Center,
         )
         if (!empty) {
             Spacer(Modifier.height(24.dp))
@@ -339,54 +335,13 @@ private fun FinishedPanel(
             BigButton("Review $stagedCount · ${formatBytes(stagedBytes)}", onReview, container = colors.delete, content = Color.White, trailingArrow = true)
             Spacer(Modifier.height(10.dp))
         }
-        BigButton("Next queue", onNext, container = if (stagedCount > 0) colors.surfaceHigh else colors.accent, content = if (stagedCount > 0) colors.text else colors.onAccent)
-        if (canUndo) GhostButton("Undo last", onUndo, color = colors.muted)
-        GhostButton("Done", onDone, color = colors.muted)
-    }
-}
-
-/** Full-screen look at one item, with pinch and double-tap zoom, or a video with controls. */
-@Composable
-private fun Viewer(item: MediaItem, onClose: () -> Unit, onDecide: (DeckAction) -> Unit) {
-    val colors = Dotroo.colors
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (item.isVideo) {
-            val ctx = LocalContext.current
-            val player = remember(item.key) {
-                ExoPlayer.Builder(ctx).build().apply { setMediaItem(ExoMediaItem.fromUri(item.uri)); prepare(); playWhenReady = true }
-            }
-            DisposableEffect(player) { onDispose { player.release() } }
-            AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } }, modifier = Modifier.fillMaxSize())
-        } else {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(item.uri).size(Size.ORIGINAL).build(),
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
-                            offset = if (scale <= 1.01f) Offset.Zero else offset + pan
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { if (scale > 1.1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f })
-                    }
-                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        if (next != null) {
+            BigButton(
+                "Next: ${next.title} · ${next.count}", { onNext(next.id) },
+                container = if (stagedCount > 0) colors.surfaceHigh else colors.accent, content = if (stagedCount > 0) colors.text else colors.onAccent,
             )
         }
-        Box(Modifier.statusBarsPadding().padding(8.dp).size(48.dp).clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, "Close", tint = Color.White)
-        }
-        Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (item.isVideo) 120.dp else 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(40.dp),
-        ) {
-            RoundAction(Icons.Rounded.Delete, "Delete", Color(0xFFFF8A80) to Color(0xFFFF4D5A), 64.dp, { onDecide(DeckAction.DELETE) })
-            RoundAction(Icons.Rounded.Check, "Keep", TileColors.Green, 64.dp, { onDecide(DeckAction.KEEP) })
-        }
+        if (canUndo) GhostButton("Undo last", onUndo, color = colors.muted)
+        GhostButton("Done", onDone, color = colors.muted)
     }
 }

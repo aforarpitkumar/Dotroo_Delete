@@ -1,10 +1,13 @@
 package com.dotroo.delete.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,10 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dotroo.delete.data.MediaAccess
 import com.dotroo.delete.domain.HomeData
 import com.dotroo.delete.domain.MonthStat
 import com.dotroo.delete.domain.QueueSpec
@@ -47,6 +54,7 @@ import com.dotroo.delete.domain.Queues
 import com.dotroo.delete.ui.MainViewModel
 import com.dotroo.delete.ui.components.BigButton
 import com.dotroo.delete.ui.components.CircleButton
+import com.dotroo.delete.ui.components.GhostButton
 import com.dotroo.delete.ui.components.GradientTile
 import com.dotroo.delete.ui.components.PageHeader
 import com.dotroo.delete.ui.components.ProgressRing
@@ -59,6 +67,7 @@ import com.dotroo.delete.ui.components.vector
 import com.dotroo.delete.ui.theme.Dotroo
 import com.dotroo.delete.util.formatBytes
 import com.dotroo.delete.util.monthShort
+import com.dotroo.delete.util.openAppSettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,6 +78,46 @@ fun HomeScreen(vm: MainViewModel, advanced: Boolean, onStart: (String) -> Unit, 
     if (advanced) AdvancedHome(vm, onStart, onReview) else EasyHome(vm, onStart, onReview, onOpenTrash)
 }
 
+/** What to say when there is nothing to start: finished, empty and "we can't see your photos" are different things. */
+@Composable
+private fun NothingToStart(h: HomeData, access: MediaAccess) {
+    val limited = access == MediaAccess.PARTIAL
+    val done = !h.nothingVisible
+    Text(
+        when {
+            done && limited -> "You've reviewed everything you shared."
+            done -> "Everything has been reviewed. Nice work."
+            limited -> "There's nothing to review yet."
+            else -> "No photos or videos found yet. Take a few and come back."
+        },
+        style = MaterialTheme.typography.titleMedium, color = if (done) Dotroo.colors.keep else Dotroo.colors.text,
+    )
+}
+
+/** Shown while the user is sharing only part of their gallery, with both ways to share more. */
+@Composable
+private fun LimitedAccessCard(vm: MainViewModel, nothingVisible: Boolean) {
+    val colors = Dotroo.colors
+    val ctx = LocalContext.current
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.onPermissionResult() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).softCard(28.dp).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GradientTile(Icons.Rounded.PhotoLibrary, TileColors.Purple, size = 48.dp)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(
+                    if (nothingVisible) "Your photos aren't shared yet" else "You're sharing only some photos",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = colors.text,
+                )
+                Text("Dotroo Delete can only clean what you let it see. Nothing leaves your phone.", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        // Android's own dialog offers both "limited" and "allow all"; it stops appearing after repeated refusals.
+        BigButton(if (nothingVisible) "Share photos" else "Share more photos", { chooser.launch(vm.requiredPermissions()) })
+        GhostButton("Allow all in settings", { ctx.openAppSettings() }, color = colors.muted)
+    }
+}
+
 @Composable
 private fun AdvancedHome(vm: MainViewModel, onStart: (String) -> Unit, onReview: () -> Unit) {
     val home by vm.home.collectAsStateWithLifecycle()
@@ -77,6 +126,7 @@ private fun AdvancedHome(vm: MainViewModel, onStart: (String) -> Unit, onReview:
     val progress by vm.progress.collectAsStateWithLifecycle()
     val analysis by vm.library.analysis.collectAsStateWithLifecycle()
     val colors = Dotroo.colors
+    val access by vm.access.collectAsStateWithLifecycle()
     val today = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()) }
 
     LazyColumn(Modifier.fillMaxSize().background(colors.bg), contentPadding = PaddingValues(bottom = 132.dp)) {
@@ -90,7 +140,8 @@ private fun AdvancedHome(vm: MainViewModel, onStart: (String) -> Unit, onReview:
             item { Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) { Text("Looking at your storage…", color = colors.muted) } }
             return@LazyColumn
         }
-        item { StorageCard(h, onStart) }
+        if (access == MediaAccess.PARTIAL) item { LimitedAccessCard(vm, h.nothingVisible) }
+        item { StorageCard(h, access, onStart) }
 
         if (stagedCount > 0) {
             item {
@@ -130,12 +181,7 @@ private fun AdvancedHome(vm: MainViewModel, onStart: (String) -> Unit, onReview:
             }
         }
 
-        if (h.unreviewedCount == 0 && h.reviewedCount == 0) {
-            item {
-                Text("No photos or videos found yet. Take a few and come back.", Modifier.fillMaxWidth().padding(32.dp), color = colors.muted, textAlign = TextAlign.Center)
-            }
-            return@LazyColumn
-        }
+        if (h.nothingVisible) return@LazyColumn // the storage card already says why
 
         item { SectionTitle("Quick start") }
         item {
@@ -201,7 +247,7 @@ private fun AdvancedHome(vm: MainViewModel, onStart: (String) -> Unit, onReview:
 }
 
 @Composable
-private fun StorageCard(h: HomeData, onStart: (String) -> Unit) {
+private fun StorageCard(h: HomeData, access: MediaAccess, onStart: (String) -> Unit) {
     val colors = Dotroo.colors
     val s = h.storage
     val pct = (s.usedFraction * 100).toInt()
@@ -234,7 +280,7 @@ private fun StorageCard(h: HomeData, onStart: (String) -> Unit) {
             Box(Modifier.weight((free / total).coerceAtLeast(0.01f)).fillMaxSize())
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Legend(colors.brand, "Photos ${formatBytes(h.photoBytes)}")
             Legend(videoColor, "Videos ${formatBytes(h.videoBytes)}")
             Legend(colors.muted.copy(alpha = 0.45f), "${formatBytes(s.freeBytes)} free")
@@ -255,7 +301,7 @@ private fun StorageCard(h: HomeData, onStart: (String) -> Unit) {
                 Modifier.fillMaxWidth().padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = colors.muted, textAlign = TextAlign.Center,
             )
         } else {
-            Text("Everything has been reviewed. Nice work.", style = MaterialTheme.typography.titleMedium, color = colors.keep)
+            NothingToStart(h, access)
         }
     }
 }
@@ -294,10 +340,10 @@ private fun CategoryTile(q: QueueSpec, modifier: Modifier, onStart: (String) -> 
     ) {
         Box(Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }) { GradientTile(q.icon.vector(), q.icon.tile(), size = 72.dp) }
         Spacer(Modifier.height(10.dp))
-        Text(q.title, style = MaterialTheme.typography.labelLarge, color = colors.text, maxLines = 1, textAlign = TextAlign.Center)
+        Text(q.title, style = MaterialTheme.typography.labelLarge, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         Text(
             if (enabled) "${q.count} · ${formatBytes(q.bytes)}" else "All clear",
-            style = MaterialTheme.typography.bodySmall, color = if (enabled) colors.muted else colors.keep, maxLines = 1, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, color = if (enabled) colors.muted else colors.keep, textAlign = TextAlign.Center,
         )
     }
 }
@@ -345,6 +391,7 @@ private fun EasyHome(vm: MainViewModel, onStart: (String) -> Unit, onReview: () 
     val stagedBytes by vm.stagedBytes.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val colors = Dotroo.colors
+    val access by vm.access.collectAsStateWithLifecycle()
     val today = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()) }
 
     LazyColumn(Modifier.fillMaxSize().background(colors.bg), contentPadding = PaddingValues(bottom = 132.dp)) {
@@ -359,6 +406,7 @@ private fun EasyHome(vm: MainViewModel, onStart: (String) -> Unit, onReview: () 
             return@LazyColumn
         }
 
+        if (access == MediaAccess.PARTIAL) item { LimitedAccessCard(vm, h.nothingVisible) }
         item {
             val s = h.storage
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).softCard(32.dp).padding(22.dp)) {
@@ -378,7 +426,7 @@ private fun EasyHome(vm: MainViewModel, onStart: (String) -> Unit, onReview: () 
                 if (rec != null) {
                     BigButton("Start cleaning", { onStart(rec.id) }, icon = Icons.Rounded.AutoAwesome, trailingArrow = true)
                 } else {
-                    Text("Everything has been reviewed. Nice work.", style = MaterialTheme.typography.titleMedium, color = colors.keep)
+                    NothingToStart(h, access)
                 }
             }
         }

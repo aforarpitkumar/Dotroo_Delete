@@ -6,9 +6,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-/** Decimal units, matching what Android's storage settings show. */
+/** Decimal units, matching what Android's storage settings show. The no-break space keeps "3.1 MB" on one line. */
 fun formatBytes(bytes: Long): String {
-    if (bytes < 1000) return "$bytes B"
+    if (bytes < 1000) return "$bytes\u00A0B"
     val units = arrayOf("KB", "MB", "GB", "TB")
     var value = bytes / 1000.0
     var i = 0
@@ -16,8 +16,8 @@ fun formatBytes(bytes: Long): String {
         value /= 1000
         i++
     }
-    return if (value >= 100 || (i == 0)) String.format(Locale.US, "%.0f %s", value, units[i])
-    else String.format(Locale.US, "%.1f %s", value, units[i])
+    return if (value >= 100 || (i == 0)) String.format(Locale.US, "%.0f\u00A0%s", value, units[i])
+    else String.format(Locale.US, "%.1f\u00A0%s", value, units[i])
 }
 
 fun formatDuration(ms: Long): String {

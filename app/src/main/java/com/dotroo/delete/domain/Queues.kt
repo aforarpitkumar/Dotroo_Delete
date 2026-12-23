@@ -50,7 +50,10 @@ data class HomeData(
     val recommended: QueueSpec?,
     val reviewedCount: Int,
     val onThisDayCount: Int,
-)
+) {
+    /** The app can't see a single photo or video, which is very different from having reviewed them all. */
+    val nothingVisible: Boolean get() = photoCount + videoCount == 0
+}
 
 object Classifier {
     private val CHAT_APPS = listOf("Telegram", "Signal", "Instagram", "Messenger", "Snapchat", "Viber", "Line", "WeChat")
@@ -262,6 +265,28 @@ object Queues {
             healthScore = healthScore(storage, recoverable), recommended = recommended, reviewedCount = reviewed,
             onThisDayCount = onThisDay,
         )
+    }
+
+    /**
+     * What to offer after finishing queue [current]: more of the same kind first (the next older month, the next
+     * biggest category or folder), then the general recommendation. Null when there is nothing left to review.
+     */
+    fun next(current: String, home: HomeData): QueueSpec? {
+        fun QueueSpec.isUseful() = id != current && count > 0
+        fun MonthStat.toSpec() = QueueSpec(MONTH_PREFIX + key, title, "", QueueIcon.MONTH, unreviewed, unreviewedBytes, total)
+        val sameKind = when {
+            current.startsWith(MONTH_PREFIX) -> {
+                val key = current.removePrefix(MONTH_PREFIX)
+                val open = home.months.filter { it.unreviewed > 0 && it.key != key } // newest first
+                (open.firstOrNull { it.key < key } ?: open.firstOrNull())?.toSpec()
+            }
+            current.startsWith(FOLDER_PREFIX) -> home.folders.filter { it.isUseful() }.maxByOrNull { it.bytes }
+            current == RANDOM -> QueueSpec(RANDOM, titleFor(RANDOM), "", QueueIcon.SHUFFLE, minOf(RANDOM_SIZE, home.unreviewedCount), 0, RANDOM_SIZE).takeIf { it.count > 0 }
+            else -> home.breakdown.filter { it.isUseful() }.maxByOrNull { it.bytes }
+        }
+        return sameKind
+            ?: home.recommended?.takeIf { it.isUseful() }
+            ?: home.months.firstOrNull { it.unreviewed > 0 && MONTH_PREFIX + it.key != current }?.toSpec()
     }
 
     /**

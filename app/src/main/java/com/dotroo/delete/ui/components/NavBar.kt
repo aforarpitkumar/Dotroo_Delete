@@ -101,7 +101,7 @@ private fun NavTab(item: NavItem, selected: Boolean, modifier: Modifier, onClick
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Icon(item.icon, null, tint = c.muted, modifier = Modifier.size(24.dp))
-            Text(item.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)), color = c.muted, maxLines = 1)
+            FixedSpaceText(1.15f) { Text(item.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)), color = c.muted, maxLines = 1) }
         }
     }
 }

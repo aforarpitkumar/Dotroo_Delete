@@ -1,6 +1,7 @@
 package com.dotroo.delete.domain
 
 import com.dotroo.delete.data.MediaItem
+import com.dotroo.delete.data.MediaType
 import com.dotroo.delete.data.TrashEntryEntity
 import com.dotroo.delete.data.TrashStatus
 import kotlinx.coroutines.sync.Mutex
@@ -33,7 +34,7 @@ class DeviceSnapshot(
     fun locate(key: Long): Whereabouts = when {
         key in trash -> Whereabouts.TRASH
         key in library -> Whereabouts.LIBRARY
-        if (key and MediaItem.VIDEO_FLAG != 0L) seesAllVideos else seesAllImages -> Whereabouts.GONE
+        if (MediaItem.typeOfKey(key) == MediaType.VIDEO) seesAllVideos else seesAllImages -> Whereabouts.GONE
         else -> Whereabouts.HIDDEN
     }
 

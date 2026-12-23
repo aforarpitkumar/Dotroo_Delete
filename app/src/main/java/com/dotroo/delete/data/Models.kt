@@ -46,12 +46,13 @@ data class MediaItem(
         fun uriFor(type: MediaType, id: Long): Uri =
             ContentUris.withAppendedId(if (type == MediaType.VIDEO) VIDEOS_URI else IMAGES_URI, id)
 
-        fun uriForKey(key: Long): Uri =
-            if (key and VIDEO_FLAG != 0L) uriFor(MediaType.VIDEO, key and VIDEO_FLAG.inv())
-            else uriFor(MediaType.IMAGE, key)
+        fun typeOfKey(key: Long) = if (key and VIDEO_FLAG != 0L) MediaType.VIDEO else MediaType.IMAGE
+
+        fun uriForKey(key: Long): Uri = uriFor(typeOfKey(key), key and VIDEO_FLAG.inv())
     }
 }
 
+/** PARTIAL: the user shared only some items, or only photos, or only videos. */
 enum class MediaAccess { FULL, PARTIAL, DENIED }
 
 data class StorageInfo(val totalBytes: Long, val freeBytes: Long) {

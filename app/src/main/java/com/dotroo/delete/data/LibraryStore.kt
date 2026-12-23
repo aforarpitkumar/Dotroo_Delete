@@ -5,10 +5,14 @@ import com.dotroo.delete.domain.SimilarityAnalyzer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +28,14 @@ class LibraryStore(
 ) {
     private val _items = MutableStateFlow<List<MediaItem>>(emptyList())
     val items: StateFlow<List<MediaItem>> = _items.asStateFlow()
+
+    /**
+     * Everything waiting in the review tray, largest first. Counts and totals come from this list too, so a badge can
+     * never promise items the tray can't show (for example after the user limits photo access).
+     */
+    val staged: Flow<List<MediaItem>> = combine(items.map { list -> list.associateBy { it.key } }, db.decisions().observeStagedKeys()) { byKey, keys ->
+        keys.mapNotNull { byKey[it] }.sortedByDescending { it.size }
+    }.flowOn(Dispatchers.Default)
 
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
@@ -70,10 +82,13 @@ class LibraryStore(
         media.changes().onEach { refresh() }.launchIn(scope)
     }
 
-    /** Staged items that no longer exist (deleted in another app) must not linger in the review tray. */
+    /**
+     * Staged items that no longer exist (deleted in another app) must not linger. With limited access a missing item
+     * may only be hidden, so its decision is kept for when access returns.
+     */
     private suspend fun pruneVanished(current: List<MediaItem>) {
         val live = current.mapTo(HashSet()) { it.key }
-        val stale = db.decisions().getAll().filter { it.kind == DecisionKind.STAGED.code && it.mediaKey !in live }
+        val stale = db.decisions().getAll().filter { it.kind == DecisionKind.STAGED.code && it.mediaKey !in live && media.seesAll(MediaItem.typeOfKey(it.mediaKey)) }
         if (stale.isNotEmpty()) db.decisions().deleteMany(stale.map { it.mediaKey })
     }
 

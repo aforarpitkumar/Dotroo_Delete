@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,8 +58,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,7 +160,7 @@ fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit, mo
             Box(
                 Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(c.delete),
                 contentAlignment = Alignment.Center,
-            ) { Text(if (badge > 99) "99+" else "$badge", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = Color.White) }
+            ) { FixedSpaceText(1f) { Text(if (badge > 99) "99+" else "$badge", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = Color.White) } }
         }
     }
 }
@@ -164,6 +168,17 @@ fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit, mo
 // ---------------------------------------------------------------------------------------------------------------
 // Text and layout helpers
 // ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Limits how far large system text grows, for the few labels that live in a fixed-size shape (a ring, a badge, a
+ * navigation tab) and would otherwise be cut off. Everything else should wrap instead.
+ */
+@Composable
+fun FixedSpaceText(maxScale: Float = 1.3f, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    if (d.fontScale <= maxScale) content()
+    else CompositionLocalProvider(LocalDensity provides Density(d.density, maxScale), content = content)
+}
 
 /** Small overline above a large title, as in "October 27, 2025 / Welcome Back". */
 @Composable
@@ -218,11 +233,11 @@ fun BigButton(
     Row(
         modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = 56.dp) // grows when large system text needs a second line
             .clip(RoundedCornerShape(28.dp))
             .background(if (enabled) container else c.surfaceHigh)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -231,7 +246,7 @@ fun BigButton(
             Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.titleMedium, color = tint, maxLines = 1)
+        Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = tint, textAlign = TextAlign.Center)
         if (trailingArrow) {
             Spacer(Modifier.width(8.dp))
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = tint, modifier = Modifier.size(18.dp))
@@ -242,9 +257,9 @@ fun BigButton(
 @Composable
 fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Dotroo.colors.text) {
     Box(
-        modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).clickable(onClick = onClick),
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.titleMedium, color = color) }
+    ) { Text(text, style = MaterialTheme.typography.titleMedium, color = color, textAlign = TextAlign.Center) }
 }
 
 @Composable
@@ -306,7 +321,7 @@ fun ProgressRing(
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(s, cap = StrokeCap.Round))
             if (p > 0.001f) drawArc(color, -90f, 360f * p, false, Offset(inset, inset), arc, style = Stroke(s, cap = StrokeCap.Round))
         }
-        content()
+        FixedSpaceText(content = content)
     }
 }
 

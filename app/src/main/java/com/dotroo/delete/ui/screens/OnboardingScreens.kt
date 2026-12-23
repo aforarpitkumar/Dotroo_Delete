@@ -1,8 +1,5 @@
 package com.dotroo.delete.ui.screens
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -15,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ import com.dotroo.delete.data.MediaAccess
 import com.dotroo.delete.ui.components.BigButton
 import com.dotroo.delete.ui.components.GhostButton
 import com.dotroo.delete.ui.theme.Dotroo
+import com.dotroo.delete.util.openAppSettings
 import kotlinx.coroutines.launch
 
 @Composable
@@ -80,7 +82,7 @@ fun WelcomeScreen(onDone: (advanced: Boolean) -> Unit) {
             if (page == last) {
                 ModeChoice(advanced) { advanced = it }
             } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     when (page) {
                         0 -> SwipeDemo()
                         1 -> Badge(Icons.Rounded.Delete, colors.maybe)
@@ -123,7 +125,7 @@ fun WelcomeScreen(onDone: (advanced: Boolean) -> Unit) {
 @Composable
 private fun ModeChoice(advanced: Boolean, onPick: (Boolean) -> Unit) {
     val colors = Dotroo.colors
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
         Text("How do you want to use it?", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = colors.text)
         Spacer(Modifier.height(6.dp))
         Text("You can switch any time in Settings.", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
@@ -163,12 +165,10 @@ private fun ModeCard(
     ) {
         com.dotroo.delete.ui.components.GradientTile(icon, tile, size = 56.dp)
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The tag drops to its own line when large text leaves no room beside the title.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = colors.text)
-                if (tag != null) {
-                    Spacer(Modifier.width(8.dp))
-                    com.dotroo.delete.ui.components.Pill(tag, colors.brand)
-                }
+                if (tag != null) com.dotroo.delete.ui.components.Pill(tag, colors.brand)
             }
             Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.muted)
         }
@@ -218,32 +218,28 @@ private fun SwipeDemo() {
 fun PermissionScreen(access: MediaAccess, permissions: Array<String>, onResult: () -> Unit) {
     val colors = Dotroo.colors
     val ctx = LocalContext.current
-    var asked by remember { mutableStateOf(false) }
+    var asked by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { asked = true; onResult() }
     Column(
         Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.weight(1f))
-        Badge(Icons.Rounded.PhotoLibrary, colors.brand)
-        Spacer(Modifier.height(28.dp))
-        Text("Dotroo Delete needs to see your photos and videos", style = MaterialTheme.typography.headlineMedium, color = colors.text, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(20.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Bullet("What we read", "Thumbnails and file details like size and date, to build your queues.")
-            Bullet("What we never do", "Upload anything, or delete without you confirming each batch.")
-            Bullet("Your choice", "You can allow selected photos only, and change this any time in Settings.")
+        // Only the text scrolls, so the button stays reachable with large system text.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Badge(Icons.Rounded.PhotoLibrary, colors.brand)
+            Spacer(Modifier.height(28.dp))
+            Text("Dotroo Delete needs to see your photos and videos", style = MaterialTheme.typography.headlineMedium, color = colors.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Bullet("What we read", "Thumbnails and file details like size and date, to build your queues.")
+                Bullet("What we never do", "Upload anything, or delete without you confirming each batch.")
+                Bullet("Your choice", "You can allow selected photos only, and change this any time in Settings.")
+            }
         }
-        Spacer(Modifier.weight(1f))
-        if (access == MediaAccess.PARTIAL) {
-            Text("You've shared only some photos. Allow all to clean your whole gallery.", style = MaterialTheme.typography.bodyMedium, color = colors.muted, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-        }
+        Spacer(Modifier.height(16.dp))
         BigButton(if (asked) "Try again" else "Allow access", { launcher.launch(permissions) })
         if (asked && access == MediaAccess.DENIED) {
-            GhostButton("Open app settings", {
-                ctx.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
-            }, color = colors.muted)
+            GhostButton("Open app settings", { ctx.openAppSettings() }, color = colors.muted)
         }
     }
 }

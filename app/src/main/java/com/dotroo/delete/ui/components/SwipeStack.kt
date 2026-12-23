@@ -528,6 +528,18 @@ fun SwipeStack(
     }
 }
 
+/** Marks something as a video and says how long it is. */
+@Composable
+fun VideoBadge(durationMs: Long, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(Color(0xB3000000)).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.PlayArrow, "Video", tint = Color.White, modifier = Modifier.size(14.dp))
+        Text(formatDuration(durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+    }
+}
+
 private fun stampCurve(p: Float) = ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
 
 /**
@@ -602,13 +614,7 @@ internal fun MediaCard(
                 if (note != null) Pill(note, Color(0xB3000000))
             }
             if (item.isVideo) {
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(50)).background(Color(0xB3000000)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text(formatDuration(item.durationMs), style = MaterialTheme.typography.labelMedium, color = Color.White)
-                }
+                VideoBadge(item.durationMs, Modifier.align(Alignment.TopEnd).padding(16.dp))
             }
         }
         if (role == CardRole.TOP || role == CardRole.LEAVING) {
